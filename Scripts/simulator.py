@@ -3,7 +3,7 @@ import time
 import json
 import signal
 from datetime import datetime, timezone
-import sys, os
+import os
 import random
 
 seed = 77
@@ -16,6 +16,11 @@ client.connect_async(host_name, 1883, 60)
 
 def on_connect(client, userdata, flags, reason_code, properties):
     print(f"Connected with result code {reason_code}")
+
+def handle_sigterm(signum, frame):
+    print("Received SIGTERM, shutting down gracefully...")
+    raise SystemExit
+signal.signal(signal.SIGTERM, handle_sigterm) # Listen for signal of termination
 
 client.on_connect = on_connect
 
@@ -39,6 +44,8 @@ try:
         msg = {"machine_id": machine_id, "value": state_noisy, "unit": unit, "channel": channel, "timestamp": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"), "seq": counter}
         client.publish(f"vessel/{machine_id}/{channel}", json.dumps(msg), qos=1)
         counter += 1
+except KeyboardInterrupt:
+    pass
 finally:
     client.loop_stop()
     client.disconnect()
