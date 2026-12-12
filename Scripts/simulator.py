@@ -1,33 +1,44 @@
 import paho.mqtt.client as mqtt
-import time, json, dataclasses
-import sys
+import time
+import json
+import signal
+from datetime import datetime, timezone
+import sys, os
 import random
 
 seed = 77
 usual, k, step_sigma, jitter = 82, 0.05, 0.5, 0.2
 
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-try:
-    client.connect("localhost", 1883, 60)
-except ConnectionRefusedError:
-    print("Couldn't connect to the mqtt broker")
-    sys.exit("Connection failed")
+
+host_name = os.environ.get("MQTT_HOST", "localhost") # Fetching the hostname, required inside a container
+client.connect_async(host_name, 1883, 60)
+
+def on_connect(client, userdata, flags, reason_code, properties):
+    print(f"Connected with result code {reason_code}")
+
+client.on_connect = on_connect
+
 client.loop_start()
 
 rng = random.Random(seed)
 
 # Engine operations
-machine_id = 1999
+machine_id = "ship_01"
 channel = "engine_temp"
+unit = "°C"
 
 # Usual operations with mean reverting random walk + noise
 state = usual
-for _ in range(360):
-    time.sleep(1)
-    state += k * (usual - state) + rng.gauss(0, step_sigma)
-    state_noisy = state + rng.gauss(0, jitter)
-    msg = {"machine_id": machine_id, "value": state_noisy}
-    client.publish(f"vessel/{channel}", json.dumps(msg), qos=1)
-
-client.loop_stop()
-client.disconnect()
+try:
+    counter = 0 # Add persistence in case of disconnects
+    while True:
+        time.sleep(1)
+        state += k * (usual - state) + rng.gauss(0, step_sigma)
+        state_noisy = round((state + rng.gauss(0, jitter)), 2)
+        msg = {"machine_id": machine_id, "value": state_noisy, "unit": unit, "channel": channel, "timestamp": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"), "seq": counter}
+        client.publish(f"vessel/{machine_id}/{channel}", json.dumps(msg), qos=1)
+        counter += 1
+finally:
+    client.loop_stop()
+    client.disconnect()
